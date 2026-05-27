@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>직소 퍼즐 — 1000 조각</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #1a1d22; color: #e6e8ec;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif;
+    overflow: hidden; user-select: none;
+  }
+  #toolbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; height: 50px;
+    background: linear-gradient(#2c303a, #22252d);
+    border-bottom: 1px solid #0c0d12;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    position: relative; z-index: 10;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: #3a3f4b; color: #e6e8ec;
+    border: 1px solid #4a505d; border-radius: 4px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer;
+    transition: all 0.12s; line-height: 1; white-space: nowrap;
+  }
+  .btn:hover { background: #4a505d; border-color: #5a6271; }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: #4377d6; border-color: #325db0; }
+  .btn.primary:hover { background: #538aee; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  label.btn { display: inline-flex; align-items: center; gap: 6px; }
+  select {
+    background: #1a1d22; color: #e6e8ec;
+    border: 1px solid #4a505d; border-radius: 4px;
+    padding: 6px 8px; font-size: 13px; cursor: pointer;
+  }
+  .sep { width: 1px; height: 24px; background: #11131a; margin: 0 4px; }
+  .stat {
+    padding: 5px 12px; background: rgba(0,0,0,0.35);
+    border-radius: 4px; font-size: 12px; color: #b8bec9;
+    font-variant-numeric: tabular-nums; min-width: 70px; text-align: center;
+  }
+  .stat b { color: #fff; font-weight: 600; }
+  #hint {
+    margin-left: auto; font-size: 11px; color: #6b7280;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #board {
+    display: block;
+    width: 100vw;
+    height: calc(100vh - 50px);
+    cursor: default;
+    touch-action: none;
+  }
+  #board.grabbing { cursor: grabbing; }
+  #loading {
+    position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.85); color: #fff;
+    padding: 12px 24px; border-radius: 6px;
+    font-size: 13px; pointer-events: none;
+    display: none; z-index: 100;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  }
+  #loading.show { display: block; }
+  #preview {
+    position: fixed; right: 16px; bottom: 16px;
+    width: 220px; max-height: 220px;
+    border: 2px solid rgba(255,255,255,0.4);
+    border-radius: 4px; overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+    background: #000; display: none;
+    z-index: 50;
+  }
+  #preview.show { display: block; }
+  #preview img { display: block; max-width: 100%; max-height: 220px; }
+  #previewLabel {
+    position: absolute; top: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.5); color: #fff;
+    font-size: 10px; padding: 2px 6px; text-align: center;
+  }
+  #toast {
+    position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+    background: rgba(60, 160, 80, 0.95); color: #fff;
+    padding: 16px 32px; border-radius: 8px;
+    font-size: 18px; font-weight: 600;
+    display: none; z-index: 200;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+  }
+  #toast.show { display: block; animation: pop 0.4s ease-out; }
+  @keyframes pop {
+    0%   { transform: translate(-50%, -8px) scale(0.85); opacity: 0; }
+    60%  { transform: translate(-50%, 0)    scale(1.05); opacity: 1; }
+    100% { transform: translate(-50%, 0)    scale(1);    opacity: 1; }
+  }
+</style>
+</head>
+<body>
+  <div id="toolbar">
+    <label class="btn">
+      이미지 선택
+      <input type="file" id="file" accept="image/*" hidden>
+    </label>
+    <label style="font-size:13px;">
+      조각:
+      <select id="count">
+        <option value="100">100</option>
+        <option value="300">300</option>
+        <option value="500">500</option>
+        <option value="1000" selected>1000</option>
+        <option value="2000">2000</option>
+      </select>
+    </label>
+    <button id="start" class="btn primary">퍼즐 시작</button>
+    <div class="sep"></div>
+    <button id="shuffle" class="btn" disabled>흩뜨리기</button>
+    <button id="fit" class="btn" disabled>화면 맞춤</button>
+    <button id="preview-btn" class="btn" disabled>원본 보기</button>
+    <div class="sep"></div>
+    <div class="stat" id="timer">00:00</div>
+    <div class="stat" id="progress">0 / 0</div>
+    <span id="hint">좌클릭: 조각 이동 · 우클릭 드래그: 화면 이동 · 휠: 확대/축소</span>
+  </div>
+  <canvas id="board"></canvas>
+  <div id="loading">대기 중</div>
+  <div id="preview">
+    <div id="previewLabel">원본</div>
+    <img id="previewImg" alt="">
+  </div>
+  <div id="toast">완성!</div>
+
+<script>
+'use strict';
+(() => {
+
+// ----------------------------------------------------------------------------
+// DOM
+// ----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const fileInput   = $('file');
+const countSelect = $('count');
+const startBtn    = $('start');
+const shuffleBtn  = $('shuffle');
+const fitBtn      = $('fit');
+const previewBtn  = $('preview-btn');
+const previewBox  = $('preview');
+const previewImg  = $('previewImg');
+const timerEl     = $('timer');
+const progressEl  = $('progress');
+const loadingEl   = $('loading');
+const toastEl     = $('toast');
+const canvas      = $('board');
+const ctx         = canvas.getContext('2d', { alpha: false });
+
+let sourceImage = null;
+let puzzle = null;
+
+function showLoading(msg) { loadingEl.textContent = msg; loadingEl.classList.add('show'); }
+function hideLoading()    { loadingEl.classList.remove('show'); }
+function sleep(ms)        { return new Promise(r => setTimeout(r, ms)); }
+function showToast(msg, ms = 3000) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width  = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  if (puzzle) { puzzle.dpr = dpr; puzzle.requestRender(); }
+}
+window.addEventListener('resize', resizeCanvas);
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload  = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+// ----------------------------------------------------------------------------
+// UI
+// ----------------------------------------------------------------------------
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  showLoading('이미지 로딩 중...');
+  try {
+    const url = URL.createObjectURL(file);
+    sourceImage = await loadImage(url);
+    previewImg.src = url;
+    showLoading(`이미지: ${sourceImage.naturalWidth}×${sourceImage.naturalHeight} · "퍼즐 시작"을 누르세요`);
+    setTimeout(hideLoading, 2200);
+  } catch (err) {
+    showLoading('이미지 로딩 실패');
+    setTimeout(hideLoading, 2000);
+  }
+});
+
+startBtn.addEventListener('click', async () => {
+  if (!sourceImage) { alert('먼저 이미지를 선택해 주세요.'); return; }
+  if (puzzle) puzzle.detachInput();
+  const target = parseInt(countSelect.value, 10);
+  if (target >= 2000 && !confirm(`${target} 조각은 생성에 시간이 걸리고 메모리를 많이 씁니다. 진행할까요?`)) return;
+  showLoading('퍼즐 생성 중...');
+  await sleep(20);
+  try {
+    puzzle = new Puzzle(sourceImage, target, canvas, ctx);
+    await puzzle.build((msg) => showLoading(msg));
+    puzzle.shuffle();
+    puzzle.fitView();
+    puzzle.attachInput();
+    puzzle.startTimer();
+    puzzle.requestRender();
+    shuffleBtn.disabled = false;
+    fitBtn.disabled = false;
+    previewBtn.disabled = false;
+    hideLoading();
+  } catch (err) {
+    console.error(err);
+    showLoading('오류: ' + err.message);
+  }
+});
+
+shuffleBtn.addEventListener('click', () => { if (puzzle) { puzzle.shuffle(); puzzle.requestRender(); } });
+fitBtn.addEventListener    ('click', () => { if (puzzle) { puzzle.fitView(); puzzle.requestRender(); } });
+previewBtn.addEventListener('click', () => {
+  previewBox.classList.toggle('show');
+  previewBtn.textContent = previewBox.classList.contains('show') ? '원본 숨김' : '원본 보기';
+});
+
+// ----------------------------------------------------------------------------
+// Deterministic per-edge PRNG
+// ----------------------------------------------------------------------------
+function rand(seed) {
+  let x = Math.imul(seed | 0, 0x9E3779B1) | 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x85EBCA77) | 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xC2B2AE3D) | 0;
+  x ^= x >>> 16;
+  return ((x >>> 0) % 1000000) / 1000000;
+}
+
+// ----------------------------------------------------------------------------
+// Canonical edge: one shared bezier curve per interior edge so adjacent pieces
+// trace EXACTLY the same geometry. Local frame: (0,0)→(L,0); side ∈ {+1,-1}
+// chooses which way the tab bulges in local +y vs -y. Returns segment list.
+// Each segment is either {x,y} (lineTo) or {c1x,c1y,c2x,c2y,x,y} (bezier).
+// Heavily varied per-edge for unique-looking pieces.
+// ----------------------------------------------------------------------------
+function generateCanonicalEdge(L, side, seed) {
+  const segs = [];
+  const r  = (s) => rand(seed + s);          // 0..1
+  const rs = (s) => rand(seed + s) * 2 - 1;  // -1..1
+  const sign = side;
+
+  // Big variety: tab height, neck width, head width, tab position,
+  // left/right asymmetry, head roundness, neck squish.
+  // Deeper/longer tabs & blanks (the same curve is a tab for one neighbor,
+  // a blank for the other — so increasing magnitude does both).
+  const tabSize    = L * (0.32 + r(1) * 0.14);          // apex distance 0.32..0.46
+  const tabPos     = L * (0.46 + rs(2) * 0.06);         // tab centre along edge 0.40..0.52
+  const neckW      = L * (0.08 + r(3) * 0.05);          // 0.08..0.13
+  const headW      = L * (0.17 + r(4) * 0.07);          // 0.17..0.24 (wider so it locks)
+  const lopL       = rs(5) * 0.18;                       // left side lopsidedness
+  const lopR       = rs(6) * 0.18;                       // right side lopsidedness
+  const headTilt   = rs(7) * 0.12;                       // head tilts left/right
+  const heightVar  = 1.0 + rs(8) * 0.10;                 // 0.90..1.10 multiplier on apex
+  const flank1Y    = 0.45 + r(9)  * 0.15;                // 0.45..0.60 entry to head
+  const flank2Y    = 0.45 + r(10) * 0.15;                // 0.45..0.60 exit from head
+  const neckBend1  = 0.10 + r(11) * 0.18;                // neck-out curvature
+  const neckBend2  = 0.10 + r(12) * 0.18;
+  const roundness  = 0.98 + r(13) * 0.15;                // 0.98..1.13 head puff
+  const ctrlSpread1 = 0.01 + r(14) * 0.06;
+  const ctrlSpread2 = 0.01 + r(15) * 0.06;
+
+  const h = tabSize * sign;
+  const topY = h * heightVar * roundness;
+
+  const nL = tabPos - neckW;
+  const nR = tabPos + neckW;
+  const hL = tabPos - headW + lopL * headW * 0.4;
+  const hR = tabPos + headW + lopR * headW * 0.4;
+
+  // Approach to left neck
+  if (nL > 0.001) segs.push({ x: nL, y: 0 });
+
+  // Left flank: from (nL, 0) up to (hL, h*flank1Y)
+  segs.push({
+    c1x: nL + headTilt * L * 0.04,           c1y: h * neckBend1,
+    c2x: hL,                                 c2y: h * (0.05 + r(16) * 0.10),
+    x:   hL,                                 y:   h * flank1Y,
+  });
+
+  // Head top: from (hL, h*flank1Y) over to (hR, h*flank2Y)
+  segs.push({
+    c1x: hL - L * ctrlSpread1 + headTilt * L * 0.02,   c1y: topY + h * lopL * 0.10,
+    c2x: hR + L * ctrlSpread2 + headTilt * L * 0.02,   c2y: topY + h * lopR * 0.10,
+    x:   hR,                                            y:   h * flank2Y,
+  });
+
+  // Right flank: from (hR, h*flank2Y) back down to (nR, 0)
+  segs.push({
+    c1x: hR,                                 c1y: h * (0.05 + r(17) * 0.10),
+    c2x: nR - headTilt * L * 0.04,           c2y: h * neckBend2,
+    x:   nR,                                 y:   0,
+  });
+
+  // Final straight to end
+  segs.push({ x: L, y: 0 });
+  return segs;
+}
+
+// Trace one piece side. `segs` is in canonical edge-local frame.
+// `transform(x,y)` maps canonical-local → piece-local.
+// `reverse` traverses segments backwards (with bezier control points swapped),
+// for sides where the piece's clockwise outline goes opposite to canonical.
+function tracePieceSide(path, segs, transform, reverse) {
+  if (!reverse) {
+    for (const s of segs) {
+      if (s.c1x !== undefined) {
+        const c1 = transform(s.c1x, s.c1y);
+        const c2 = transform(s.c2x, s.c2y);
+        const e  = transform(s.x,   s.y);
+        path.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
+      } else {
+        const e = transform(s.x, s.y);
+        path.lineTo(e[0], e[1]);
+      }
+    }
+  } else {
+    // Each segment goes prev→curr in canonical; reversed, it goes curr→prev.
+    // We're already at the position corresponding to the *last* segment's end.
+    for (let i = segs.length - 1; i >= 0; i--) {
+      const s = segs[i];
+      const prev = (i > 0) ? segs[i - 1] : { x: 0, y: 0 };
+      const e = transform(prev.x, prev.y);
+      if (s.c1x !== undefined) {
+        // Reversed bezier: swap c1 and c2
+        const c1 = transform(s.c2x, s.c2y);
+        const c2 = transform(s.c1x, s.c1y);
+        path.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]);
+      } else {
+        path.lineTo(e[0], e[1]);
+      }
+    }
+  }
+}
+
+// Build a piece's outline path. sideEdges: {top, right, bottom, left}
+// where each is an array of segments (interior) or null (border = straight).
+function buildPiecePath(pw, ph, sideEdges) {
+  const path = new Path2D();
+  path.moveTo(0, 0);
+
+  // Top — canonical L→R; piece traces L→R (forward).
+  // canonical (x,y) → piece-local (x, y)
+  if (sideEdges.top) tracePieceSide(path, sideEdges.top, (x, y) => [x, y], false);
+  else path.lineTo(pw, 0);
+
+  // Right — canonical T→B; piece traces T→B (forward).
+  // canonical (x,y) → piece-local (pw + y, x)
+  if (sideEdges.right) tracePieceSide(path, sideEdges.right, (x, y) => [pw + y, x], false);
+  else path.lineTo(pw, ph);
+
+  // Bottom — canonical L→R; piece traces R→L (reverse).
+  // canonical (x,y) → piece-local (x, ph + y)
+  if (sideEdges.bottom) tracePieceSide(path, sideEdges.bottom, (x, y) => [x, ph + y], true);
+  else path.lineTo(0, ph);
+
+  // Left — canonical T→B; piece traces B→T (reverse).
+  // canonical (x,y) → piece-local (y, x)
+  if (sideEdges.left) tracePieceSide(path, sideEdges.left, (x, y) => [y, x], true);
+  else path.lineTo(0, 0);
+
+  path.closePath();
+  return path;
+}
+
+// ----------------------------------------------------------------------------
+// Group: connected pieces sharing one (x,y) such that
+//   piece (r,c) renders at world (group.x + c*pw, group.y + r*ph).
+// ----------------------------------------------------------------------------
+class Group {
+  constructor() { this.pieces = new Set(); this.x = 0; this.y = 0; }
+  add(p) { this.pieces.add(p); p.group = this; }
+}
+
+// ----------------------------------------------------------------------------
+// Piece: pre-rendered with image + soft shadow baked in.
+// ----------------------------------------------------------------------------
+class Piece {
+  constructor(puzzle, r, c, sideEdges) {
+    this.puzzle = puzzle;
+    this.r = r; this.c = c;
+    this.sideEdges = sideEdges; // {top, right, bottom, left} segment arrays or null
+    this.group = null;
+    this.canvas = null;
+    this.path = null;
+    this.shadowPad = 0;
+  }
+
+  render() {
+    const { pw, ph, tabH, srcCanvas, imgW, imgH } = this.puzzle;
+    const shadowPad = Math.max(3, Math.min(pw, ph) * 0.10);
+    this.shadowPad = shadowPad;
+    const cw = Math.ceil(pw + 2 * tabH + 2 * shadowPad);
+    const ch = Math.ceil(ph + 2 * tabH + 2 * shadowPad);
+    const cv = document.createElement('canvas');
+    cv.width = cw; cv.height = ch;
+    const cx = cv.getContext('2d');
+    cx.imageSmoothingEnabled = true;
+    cx.imageSmoothingQuality = 'medium';
+
+    const path = buildPiecePath(pw, ph, this.sideEdges);
+
+    // Origin: piece (0,0) sits at (tabH + shadowPad, tabH + shadowPad).
+    const ox = tabH + shadowPad;
+    const oy = tabH + shadowPad;
+
+    // 1) Drop shadow — fill the path with black under a blur, offset slightly
+    cx.save();
+    cx.translate(ox + 1.5, oy + 2.5);
+    cx.shadowColor = 'rgba(0,0,0,0.55)';
+    cx.shadowBlur  = shadowPad * 0.9;
+    cx.fillStyle = 'rgba(0,0,0,1)';
+    cx.fill(path);
+    cx.restore();
+
+    // 2) Clip & draw image
+    cx.save();
+    cx.translate(ox, oy);
+    cx.save();
+    cx.clip(path);
+
+    let sx = this.c * pw - tabH;
+    let sy = this.r * ph - tabH;
+    let sw = pw + 2 * tabH;
+    let sh = ph + 2 * tabH;
+    let dx = -tabH, dy = -tabH, dw = sw, dh = sh;
+    if (sx < 0)         { const k = -sx;            dx += k; dw -= k; sw -= k; sx = 0; }
+    if (sy < 0)         { const k = -sy;            dy += k; dh -= k; sh -= k; sy = 0; }
+    if (sx + sw > imgW) { const k = sx + sw - imgW; dw -= k; sw -= k; }
+    if (sy + sh > imgH) { const k = sy + sh - imgH; dh -= k; sh -= k; }
+    cx.drawImage(srcCanvas, sx, sy, sw, sh, dx, dy, dw, dh);
+    cx.restore();
+
+    // 3) Bevel highlight (inner stroke, light) — top-left rim feel
+    const stroke = Math.max(0.7, Math.min(pw, ph) * 0.018);
+    cx.lineJoin = 'round';
+    cx.lineWidth = stroke * 0.9;
+    cx.strokeStyle = 'rgba(255,255,255,0.18)';
+    cx.stroke(path);
+
+    // 4) Outer outline (dark)
+    cx.lineWidth = stroke;
+    cx.strokeStyle = 'rgba(0,0,0,0.55)';
+    cx.stroke(path);
+
+    cx.restore();
+
+    this.canvas = cv;
+    this.path = path; // local coords: piece origin at (0,0)
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Puzzle
+// ----------------------------------------------------------------------------
+class Puzzle {
+  constructor(image, targetCount, canvas, ctx) {
+    this.srcImage = image;
+    this.canvas   = canvas;
+    this.ctx      = ctx;
+
+    // Grid sized to aspect ratio
+    const ratio = image.naturalWidth / image.naturalHeight;
+    let cols = Math.max(2, Math.round(Math.sqrt(targetCount * ratio)));
+    let rows = Math.max(2, Math.round(targetCount / cols));
+    this.cols = cols; this.rows = rows;
+    this.totalPieces = rows * cols;
+
+    // Cap source resolution (memory). Pieces remain crisp at most zoom levels.
+    const cap = 3200;
+    const longest = Math.max(image.naturalWidth, image.naturalHeight);
+    const scale = longest > cap ? cap / longest : 1;
+    this.imgW = Math.floor(image.naturalWidth  * scale);
+    this.imgH = Math.floor(image.naturalHeight * scale);
+
+    const src = document.createElement('canvas');
+    src.width = this.imgW; src.height = this.imgH;
+    const sctx = src.getContext('2d');
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(image, 0, 0, this.imgW, this.imgH);
+    this.srcCanvas = src;
+
+    this.pw   = this.imgW / cols;
+    this.ph   = this.imgH / rows;
+    // Overhang allowance for tab/blank apex outside the piece's nominal cell.
+    // Max apex distance ≈ L * tabSize_max(0.46) * heightVar_max(1.10) * roundness_max(1.13) ≈ L * 0.572.
+    // L is pw for top/bottom tabs and ph for left/right tabs, so use max(pw,ph).
+    this.tabH = Math.max(this.pw, this.ph) * 0.58;
+
+    this.pieces     = [];
+    this.piecesGrid = [];
+    this.groups     = new Set();
+    this.zOrder     = [];
+
+    this.cameraX = 0; this.cameraY = 0; this.scale = 1;
+    this.dpr = window.devicePixelRatio || 1;
+    this.dragging = null; this.panning = null;
+    this._renderRequested = false;
+
+    // Felt-style background texture (built once)
+    this.bgPattern = this._buildBackground();
+
+    // Timer
+    this.timerStart = 0;
+    this.timerInterval = null;
+    this.solved = false;
+
+    const hc = document.createElement('canvas'); hc.width = 1; hc.height = 1;
+    this._hitCtx = hc.getContext('2d');
+  }
+
+  _buildBackground() {
+    // Light warm beige/wood tone — 96×96 noisy tile
+    const s = 96;
+    const cv = document.createElement('canvas');
+    cv.width = s; cv.height = s;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(s/2, s/2, 0, s/2, s/2, s);
+    g.addColorStop(0, '#ece3d0');
+    g.addColorStop(1, '#cfc2a3');
+    c.fillStyle = g; c.fillRect(0, 0, s, s);
+    const img = c.getImageData(0, 0, s, s);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (Math.random() - 0.5) * 14;
+      d[i]     = Math.max(0, Math.min(255, d[i]     + n));
+      d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+      d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+    }
+    c.putImageData(img, 0, 0);
+    return this.ctx.createPattern(cv, 'repeat');
+  }
+
+  async build(progress) {
+    const { rows, cols, pw, ph } = this;
+
+    // ONE canonical curve per interior edge — both adjacent pieces reference
+    // the same segment array, so cuts match exactly.
+    // hEdges[er][c]: horizontal edge between row er and er+1, length pw
+    // vEdges[r][ec]: vertical   edge between col ec and ec+1, length ph
+    const hEdges = [];
+    for (let er = 0; er < rows - 1; er++) {
+      hEdges[er] = [];
+      for (let c = 0; c < cols; c++) {
+        const side = Math.random() < 0.5 ? 1 : -1;
+        const seed = (((er * 73856093) ^ (c * 19349663) ^ 0x1a2b3c) >>> 0) + 1;
+        hEdges[er][c] = generateCanonicalEdge(pw, side, seed);
+      }
+    }
+    const vEdges = [];
+    for (let r = 0; r < rows; r++) {
+      vEdges[r] = [];
+      for (let ec = 0; ec < cols - 1; ec++) {
+        const side = Math.random() < 0.5 ? 1 : -1;
+        const seed = (((r * 83492791) ^ (ec * 39916801) ^ 0x9e3779) >>> 0) + 1;
+        vEdges[r][ec] = generateCanonicalEdge(ph, side, seed);
+      }
+    }
+
+    let count = 0;
+    for (let r = 0; r < rows; r++) {
+      this.piecesGrid[r] = [];
+      for (let c = 0; c < cols; c++) {
+        const sideEdges = {
+          top:    r > 0          ? hEdges[r - 1][c] : null,
+          right:  c < cols - 1   ? vEdges[r][c]     : null,
+          bottom: r < rows - 1   ? hEdges[r][c]     : null,
+          left:   c > 0          ? vEdges[r][c - 1] : null,
+        };
+        const p = new Piece(this, r, c, sideEdges);
+        p.render();
+        const g = new Group();
+        g.add(p);
+        this.groups.add(g);
+        this.pieces.push(p);
+        this.piecesGrid[r][c] = p;
+        count++;
+        if ((count & 127) === 0) {
+          progress(`조각 생성 중... ${count} / ${this.totalPieces}`);
+          await sleep(0);
+        }
+      }
+    }
+    this.zOrder = [...this.groups];
+    this.updateProgress();
+  }
+
+  shuffle() {
+    // Scatter outside the board area: a ring around (0..imgW)×(0..imgH).
+    const padX = this.imgW * 0.35;
+    const padY = this.imgH * 0.35;
+    for (const g of this.groups) {
+      const anchor = g.pieces.values().next().value;
+      let tx, ty;
+      // Reject points inside the board
+      let tries = 0;
+      do {
+        tx = -padX + Math.random() * (this.imgW + padX * 2);
+        ty = -padY + Math.random() * (this.imgH + padY * 2);
+        tries++;
+      } while (tries < 8 &&
+               tx > this.imgW * 0.05 && tx < this.imgW * 0.95 &&
+               ty > this.imgH * 0.05 && ty < this.imgH * 0.95);
+      g.x = tx - anchor.c * this.pw;
+      g.y = ty - anchor.r * this.ph;
+    }
+    this.zOrder = [...this.groups];
+    for (let i = this.zOrder.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      [this.zOrder[i], this.zOrder[j]] = [this.zOrder[j], this.zOrder[i]];
+    }
+    this.updateProgress();
+  }
+
+  fitView() {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const worldW = this.imgW * 1.9;
+    const worldH = this.imgH * 1.9;
+    const sx = (w * 0.92) / worldW;
+    const sy = (h * 0.92) / worldH;
+    this.scale = Math.min(sx, sy);
+    this.cameraX = w / 2 - (this.imgW / 2) * this.scale;
+    this.cameraY = h / 2 - (this.imgH / 2) * this.scale;
+  }
+
+  startTimer() {
+    this.solved = false;
+    this.timerStart = performance.now();
+    timerEl.textContent = '00:00';
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.timerInterval = setInterval(() => {
+      if (this.solved) { clearInterval(this.timerInterval); this.timerInterval = null; return; }
+      const t = (performance.now() - this.timerStart) / 1000 | 0;
+      const m = (t / 60 | 0).toString().padStart(2, '0');
+      const s = (t % 60).toString().padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+    }, 500);
+  }
+
+  updateProgress() {
+    const groups = this.groups.size;
+    const connected = this.totalPieces - groups;
+    progressEl.innerHTML = `<b>${connected}</b> / ${this.totalPieces - 1}`;
+    if (groups === 1 && !this.solved) {
+      this.solved = true;
+      const t = (performance.now() - this.timerStart) / 1000 | 0;
+      const m = (t / 60 | 0).toString().padStart(2, '0');
+      const s = (t % 60).toString().padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+      showToast(`완성! ${m}:${s}`, 8000);
+    }
+  }
+
+  screenToWorld(sx, sy) {
+    return { x: (sx - this.cameraX) / this.scale, y: (sy - this.cameraY) / this.scale };
+  }
+
+  // -- Input --
+  attachInput() {
+    const c = this.canvas;
+    const h = {
+      down:  (e) => this.onPointerDown(e),
+      move:  (e) => this.onPointerMove(e),
+      up:    (e) => this.onPointerUp(e),
+      wheel: (e) => this.onWheel(e),
+      ctx:   (e) => e.preventDefault(),
+    };
+    c.addEventListener('pointerdown',     h.down);
+    window.addEventListener('pointermove', h.move);
+    window.addEventListener('pointerup',   h.up);
+    c.addEventListener('wheel',           h.wheel, { passive: false });
+    c.addEventListener('contextmenu',     h.ctx);
+    this._listeners = h;
+  }
+  detachInput() {
+    if (!this._listeners) return;
+    const c = this.canvas, h = this._listeners;
+    c.removeEventListener('pointerdown', h.down);
+    window.removeEventListener('pointermove', h.move);
+    window.removeEventListener('pointerup',   h.up);
+    c.removeEventListener('wheel', h.wheel);
+    c.removeEventListener('contextmenu', h.ctx);
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this._listeners = null;
+  }
+  evPos(e) {
+    const r = this.canvas.getBoundingClientRect();
+    return { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  }
+
+  onPointerDown(e) {
+    const { sx, sy } = this.evPos(e);
+    // Right or middle button → pan only
+    if (e.button === 2 || e.button === 1) {
+      this.panning = { sx, sy, cx: this.cameraX, cy: this.cameraY };
+      this.canvas.classList.add('grabbing');
+      this.canvas.setPointerCapture(e.pointerId);
+      return;
+    }
+    // Left button → piece pick only (no pan on empty area)
+    if (e.button !== 0) return;
+    const { x: wx, y: wy } = this.screenToWorld(sx, sy);
+    const piece = this.pickPiece(wx, wy);
+    if (piece) {
+      const g = piece.group;
+      const i = this.zOrder.indexOf(g);
+      if (i >= 0) this.zOrder.splice(i, 1);
+      this.zOrder.push(g);
+      this.dragging = { group: g, sx, sy, gx: g.x, gy: g.y };
+      this.canvas.setPointerCapture(e.pointerId);
+      this.requestRender();
+    }
+  }
+
+  onPointerMove(e) {
+    if (this.dragging) {
+      const { sx, sy } = this.evPos(e);
+      const d = this.dragging;
+      d.group.x = d.gx + (sx - d.sx) / this.scale;
+      d.group.y = d.gy + (sy - d.sy) / this.scale;
+      this.requestRender();
+    } else if (this.panning) {
+      const { sx, sy } = this.evPos(e);
+      this.cameraX = this.panning.cx + (sx - this.panning.sx);
+      this.cameraY = this.panning.cy + (sy - this.panning.sy);
+      this.requestRender();
+    }
+  }
+
+  onPointerUp(e) {
+    this.canvas.classList.remove('grabbing');
+    if (this.dragging) {
+      this.trySnap(this.dragging.group);
+      this.dragging = null;
+      this.updateProgress();
+      this.requestRender();
+    }
+    this.panning = null;
+  }
+
+  onWheel(e) {
+    e.preventDefault();
+    const { sx, sy } = this.evPos(e);
+    const factor = Math.exp(-e.deltaY * 0.0012);
+    const ns = Math.max(0.03, Math.min(20, this.scale * factor));
+    const k = ns / this.scale;
+    this.cameraX = sx - (sx - this.cameraX) * k;
+    this.cameraY = sy - (sy - this.cameraY) * k;
+    this.scale = ns;
+    this.requestRender();
+  }
+
+  pickPiece(wx, wy) {
+    const { pw, ph, tabH } = this;
+    for (let i = this.zOrder.length - 1; i >= 0; i--) {
+      const g = this.zOrder[i];
+      for (const p of g.pieces) {
+        const px = g.x + p.c * pw;
+        const py = g.y + p.r * ph;
+        if (wx < px - tabH || wx > px + pw + tabH) continue;
+        if (wy < py - tabH || wy > py + ph + tabH) continue;
+        if (this._hitCtx.isPointInPath(p.path, wx - px, wy - py)) return p;
+      }
+    }
+    return null;
+  }
+
+  trySnap(group) {
+    const tol = Math.min(this.pw, this.ph) * 0.22;
+    let merged = true;
+    while (merged) {
+      merged = false;
+      for (const p of [...group.pieces]) {
+        const nb = [[-1,0],[1,0],[0,-1],[0,1]];
+        for (const [dr, dc] of nb) {
+          const nr = p.r + dr, nc = p.c + dc;
+          if (nr < 0 || nr >= this.rows || nc < 0 || nc >= this.cols) continue;
+          const np = this.piecesGrid[nr][nc];
+          if (np.group === group) continue;
+          const dx = group.x - np.group.x;
+          const dy = group.y - np.group.y;
+          if (Math.abs(dx) < tol && Math.abs(dy) < tol) {
+            group.x = np.group.x;
+            group.y = np.group.y;
+            const a = group, b = np.group;
+            const target = a.pieces.size >= b.pieces.size ? a : b;
+            const source = target === a ? b : a;
+            for (const sp of source.pieces) {
+              sp.group = target;
+              target.pieces.add(sp);
+            }
+            this.groups.delete(source);
+            const zs = this.zOrder.indexOf(source); if (zs >= 0) this.zOrder.splice(zs, 1);
+            const zt = this.zOrder.indexOf(target); if (zt >= 0) this.zOrder.splice(zt, 1);
+            this.zOrder.push(target);
+            group = target;
+            merged = true;
+            break;
+          }
+        }
+        if (merged) break;
+      }
+    }
+  }
+
+  requestRender() {
+    if (this._renderRequested) return;
+    this._renderRequested = true;
+    requestAnimationFrame(() => { this._renderRequested = false; this.render(); });
+  }
+
+  render() {
+    const ctx = this.ctx;
+    const cw = this.canvas.width, ch = this.canvas.height;
+    const dpr = this.dpr;
+
+    // Felt background, drawn in device pixels (no transform)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = this.bgPattern;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // World transform
+    ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr,
+                     this.cameraX * dpr, this.cameraY * dpr);
+
+    // Board well — slightly darker inset rectangle showing where the puzzle goes
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, 0, this.imgW, this.imgH);
+    ctx.lineWidth = 2 / this.scale;
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.strokeRect(0, 0, this.imgW, this.imgH);
+
+    // Viewport cull
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const tlx = -this.cameraX / this.scale;
+    const tly = -this.cameraY / this.scale;
+    const brx = (w - this.cameraX) / this.scale;
+    const bry = (h - this.cameraY) / this.scale;
+
+    const { pw, ph, tabH } = this;
+    for (const g of this.zOrder) {
+      const gx = g.x, gy = g.y;
+      for (const p of g.pieces) {
+        const px = gx + p.c * pw;
+        const py = gy + p.r * ph;
+        const pad = p.shadowPad;
+        if (px + pw + tabH + pad < tlx) continue;
+        if (py + ph + tabH + pad < tly) continue;
+        if (px - tabH - pad > brx)      continue;
+        if (py - tabH - pad > bry)      continue;
+        // Piece canvas was rendered with origin at (tabH + shadowPad, tabH + shadowPad)
+        ctx.drawImage(p.canvas, px - tabH - pad, py - tabH - pad);
+      }
+    }
+  }
+}
+
+resizeCanvas();
+})();
+</script>
+</body>
+</html>
